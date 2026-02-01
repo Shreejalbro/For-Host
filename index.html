@@ -5,7 +5,18 @@
     <meta charset="UTF-8">
     <meta name="viewport"
         content="width=device-width, initial-scale=1.0">
-    <title>P2P Tic Tac Toe</title>
+         <meta property="og:title"
+    content="TIC TAC TOE" />
+  <meta property="og:image"
+    content="tttLogo.png" />
+  <meta property="og:description"
+    content="Multiplayer - Tic Tac Toe [O/X]" />
+  <meta property="og:url"
+    content="https://ttt-online.vercel.app" />
+  <meta property="og:type"
+    content="website" />
+    <title>2P-Tic Tac Toe
+    </title>
     <script
         src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js">
     </script>
@@ -46,11 +57,6 @@
             margin-bottom: 20px;
             padding: 15px;
             box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
-        }
-        
-        h2 {
-            margin: 0 0 10px 0;
-            font-size: 1.4rem;
         }
         
         .id-container {
@@ -108,7 +114,6 @@
             background: #000;
             color: white;
             text-align: center;
-            font-size: 1rem;
         }
         
         .btn-main {
@@ -132,13 +137,14 @@
         }
         
         #reset-area {
-            height: 80px;
+            height: 100px;
             margin-top: 15px;
             text-align: center;
         }
         
         .win-line {
             color: gold !important;
+            font-weight:800;
         }
     </style>
 </head>
@@ -146,18 +152,16 @@
 <body>
     
     <div class="header-section">
-        <h2>Tic Tac Toe P2P</h2>
-        
+        <h2>Tic Tac Toe</h2>
         <div class="id-container">
             <span>ID: <strong id="my-id"
                     style="color:var(--primary)">...</strong></span>
             <button class="btn-copy"
                 onclick="copyId()">COPY</button>
         </div>
-        
         <input type="number"
             id="join-id"
-            placeholder="Enter Friend's 6-Digit ID"
+            placeholder="Enter Friend's ID"
             pattern="\d*">
         <button class="btn-main"
             onclick="connectToFriend()">JOIN
@@ -202,7 +206,6 @@
     </div>
     
     <script>
-        // Generate 6-digit ID
         const myNumId = Math.floor(
             100000 + Math.random() *
             900000).toString();
@@ -215,6 +218,7 @@
             null);
         let iAmReady = false;
         let peerIsReady = false;
+        let isHost = false;
         
         const statusLabel = document
             .getElementById('status');
@@ -236,99 +240,190 @@
             .getElementById('my-id')
             .innerText = id);
         
-        peer.on('error', (err) => {
-            if (err.type ===
-                'unavailable-id'
-                ) location
-                .reload();
-        });
-        
-        // Connection logic
         peer.on('connection', c => {
             conn = c;
-            mySymbol = 'X';
-            isMyTurn = true;
+            isHost = true;
             setupGame();
+            conn.on('open',
+            () => {
+                    const
+                        hostGoesFirst =
+                        Math
+                        .random() <
+                        0.5;
+                    assignRoles
+                        (
+                            hostGoesFirst);
+                    conn.send({ type: 'init-roles',
+                        peerGoesFirst:
+                            !
+                            hostGoesFirst });
+                });
         });
         
         function connectToFriend() {
             const friendId = joinInput
                 .value;
             if (!friendId) return;
-            
             conn = peer.connect(
                 friendId);
-            mySymbol = 'O';
-            isMyTurn = false;
-            
-            // CLEAR INPUT FIELD
+            isHost = false;
             joinInput.value = '';
-            
             setupGame();
         }
         
-        function copyId() {
-            const idText = document
-                .getElementById('my-id')
-                .innerText;
-            navigator.clipboard
-                .writeText(idText);
+        function assignRoles(
+        goesFirst) {
+            mySymbol = goesFirst ? 'O' :
+                'X';
+            isMyTurn = goesFirst;
+            statusLabel.innerText =
+                isMyTurn ?
+                `Your turn (${mySymbol})` :
+                `Friend's turn (${mySymbol === 'O' ? 'X' : 'O'})`;
+            statusLabel.style.color =
+                "var(--primary)";
         }
         
         function setupGame() {
-            statusLabel.innerText =
-                isMyTurn ?
-                "Your turn (X)" :
-                "Friend's turn (O)";
             resetContent.style.display =
                 'none';
-            
             conn.on('data', (data) => {
                 if (data
                     .type ===
+                    'init-roles'
+                    ) {
+                    assignRoles(
+                        data
+                        .peerGoesFirst
+                        );
+                } else if (data
+                    .type ===
                     'move') {
-                    updateBoard(
+                    handleMove(
                         data
                         .index,
                         data
                         .symbol
                         );
-                    isMyTurn =
-                        true;
-                    statusLabel
-                        .innerText =
-                        "Your turn!";
-                    checkGameOver
-                        ();
                 } else if (data
                     .type ===
                     'reset-request'
                     ) {
                     peerIsReady
                         = true;
-                    updateResetUI
+                    checkResetConsensus
                         ();
+                } else if (data
+                    .type ===
+                    'sync-reset'
+                    ) {
+                    resetBoard(
+                        data
+                        .iGoFirst
+                        );
                 }
             });
-            
             conn.on('close', () =>
+                handleDisconnect());
+            conn.on('error', () =>
                 handleDisconnect());
         }
         
-        function handleDisconnect() {
+        function handleMove(index,
+            symbol) {
+            boardState[index] = symbol;
+            cells[index].innerText =
+                symbol;
+            cells[index].classList.add(
+                'taken');
+            isMyTurn = true;
             statusLabel.innerText =
-                "FRIEND LEFT THE GAME";
+                `Your turn (${mySymbol})`;
+            checkGameOver();
+        }
+        
+        function handleDisconnect() {
+            let secondsLeft = 3;
+            isMyTurn = false;
             statusLabel.style.color =
                 "var(--secondary)";
             resetContent.style.display =
                 'block';
             resetBtn.innerText =
-                "NEW GAME (REFRESH)";
+                "REFRESH!!";
             resetBtn.onclick = () =>
                 location.reload();
+            
+            const countdown =
+                setInterval(() => {
+                    statusLabel
+                        .innerText =
+                        `FRIEND LEFT. RELOADING IN ${secondsLeft}...`;
+                    if (secondsLeft <=
+                        0) {
+                        clearInterval
+                            (
+                                countdown);
+                        location
+                            .reload();
+                    }
+                    secondsLeft--;
+                }, 1000);
         }
         
-        // Game Logic
+        function checkResetConsensus() {
+            if (iAmReady &&
+                peerIsReady) {
+                if (isHost) {
+                    const
+                        hostGoesFirst =
+                        Math.random() <
+                        0.5;
+                    conn.send({ type: 'sync-reset',
+                        iGoFirst:
+                            !
+                            hostGoesFirst });
+                    resetBoard(
+                        hostGoesFirst
+                        );
+                }
+            } else {
+                resetStatus.innerText =
+                    iAmReady ?
+                    "Waiting for friend..." :
+                    "Friend wants to play!";
+            }
+        }
+        
+        function resetBoard(goesFirst) {
+            boardState = Array(9).fill(
+                null);
+            cells.forEach(c => { c
+                    .innerText =
+                    "";
+                c.classList
+                    .remove(
+                        'taken',
+                        'win-line'
+                        ); });
+            assignRoles(goesFirst);
+            resetContent.style.display =
+                'none';
+            iAmReady = false;
+            peerIsReady = false;
+            resetBtn.disabled = false;
+            resetStatus.innerText = "";
+        }
+        
+        function requestReset() {
+            iAmReady = true;
+            resetBtn.disabled = true;
+            conn
+        .send({ type: 'reset-request' });
+            checkResetConsensus();
+        }
+        
         cells.forEach(cell => {
             cell.addEventListener(
                 'click',
@@ -345,9 +440,15 @@
                             index
                             ]
                         ) {
-                        updateBoard
-                            (index,
-                                mySymbol
+                        boardState
+                            [
+                                index] =
+                            mySymbol;
+                        cell.innerText =
+                            mySymbol;
+                        cell.classList
+                            .add(
+                                'taken'
                                 );
                         conn.send({ type: 'move',
                             index: index,
@@ -357,21 +458,12 @@
                             false;
                         statusLabel
                             .innerText =
-                            "Friend is thinking...";
+                            "Friend's turn...";
                         checkGameOver
                             ();
                     }
                 });
         });
-        
-        function updateBoard(index,
-            symbol) {
-            boardState[index] = symbol;
-            cells[index].innerText =
-                symbol;
-            cells[index].classList.add(
-                'taken');
-        }
         
         function checkGameOver() {
             const wins = [
@@ -409,63 +501,33 @@
                     winner ?
                     `Winner: ${winner}!` :
                     "Draw!";
+                statusLabel.style
+                    .color = winner ?
+                    "gold" :
+                    "var(--text)";
                 isMyTurn = false;
-                showResetMenu();
+                resetContent.style
+                    .display = 'block';
+                resetBtn.disabled =
+                    false;
+                resetStatus.innerText =
+                    "";
             }
         }
         
-        function showResetMenu() {
-            resetContent.style.display =
-                'block';
-            resetBtn.disabled = false;
-            resetStatus.innerText = "";
-            iAmReady = false;
-            peerIsReady = false;
-        }
-        
-        function requestReset() {
-            iAmReady = true;
-            resetBtn.disabled = true;
-            conn
-        .send({ type: 'reset-request' });
-            updateResetUI();
-        }
-        
-        function updateResetUI() {
-            if (iAmReady &&
-                peerIsReady) {
-                resetGame();
-            } else if (iAmReady) {
-                resetStatus.innerText =
-                    "Waiting for friend...";
-            } else if (peerIsReady) {
-                resetStatus.innerText =
-                    "Friend wants to play again!";
-            }
-        }
-        
-        function resetGame() {
-            boardState = Array(9).fill(
-                null);
-            cells.forEach(c => {
-                c.innerText =
-                "";
-                c.classList
-                    .remove(
-                        'taken',
-                        'win-line'
-                        );
-            });
-            isMyTurn = (mySymbol ===
-                'O');
-            statusLabel.innerText =
-                isMyTurn ?
-                "Your turn!" :
-                "Friend's turn...";
-            resetContent.style.display =
-                'none';
-            iAmReady = false;
-            peerIsReady = false;
+        function copyId() {
+            navigator.clipboard
+                .writeText(document
+                    .getElementById(
+                        'my-id')
+                    .innerText);
+            const copyBtn = document
+                .querySelector(
+                    '.btn-copy');
+            copyBtn.innerText = "DONE!";
+            setTimeout(() => copyBtn
+                .innerText = "COPY",
+                2000);
         }
     </script>
 </body>
